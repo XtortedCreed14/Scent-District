@@ -1,6 +1,6 @@
 'use strict';
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const { open } = require('./lib/db'), A = require('./lib/affiliate');
+const { open } = require('./lib/db'), A = require('./lib/affiliate'), { legalCheck } = require('./lib/legal-check');
 
 const env = process.env, PORT = +env.PORT || 3000, CURRENCY = env.CURRENCY || 'USD', MAX_AGE = +env.PRICE_MAX_AGE_DAYS || 7;
 const SITE = (env.SITE_URL || (env.RAILWAY_PUBLIC_DOMAIN ? 'https://' + env.RAILWAY_PUBLIC_DOMAIN : `http://localhost:${PORT}`)).replace(/\/$/, ''), PASS = env.ADMIN_PASSWORD || '';
@@ -116,6 +116,7 @@ const need = (row, what) => { if (!row) throw new Bad(what + ' not found', 404);
 
 const admin = {
   'GET stats': (b, u) => stats(Math.min(Math.max(+u.searchParams.get('days') || 30, 1), 365)),
+  'GET legal': () => legalCheck(q, { shell, terms: asset('app.js'), contact: env.CONTACT_EMAIL || '', site: SITE, maxAge: MAX_AGE }),
   'GET setup': () => ({ site: SITE, currency: CURRENCY, networks: q.all('SELECT * FROM networks ORDER BY name'), retailers: q.all('SELECT * FROM retailers ORDER BY name').map(r => ({ ...r, live: !!A.activeProgram(q, r.id) })),
     programs: q.all('SELECT p.*,r.name retailer,n.name network FROM programs p JOIN retailers r ON r.id=p.retailer_id JOIN networks n ON n.id=p.network_id ORDER BY r.name') }),
   'GET fragrances': () => q.all('SELECT f.*,(SELECT COUNT(*) FROM offers o WHERE o.fragrance_id=f.id AND o.active=1) offers,(SELECT MIN(checked_on) FROM offers o WHERE o.fragrance_id=f.id AND o.active=1) checked FROM fragrances f ORDER BY published,id DESC LIMIT 500').map(f => ({ ...f, families: JSON.parse(f.families), notes: JSON.parse(f.notes) })),
