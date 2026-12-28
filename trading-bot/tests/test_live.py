@@ -12,11 +12,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from tradingbot import brokers, dashboard, net
+from tradingbot import brokers, dashboard, net, replay
 from tradingbot.config import ConfigError
 from tradingbot.engine import Engine
 from tradingbot.feeds import Quote
 from tradingbot.notify import Notifier
+from tradingbot.strategy import Bar
 from tradingbot.store import SingleInstance, Store
 from tests.helpers import DAY, breakout
 from tests.test_core import cfg
@@ -142,6 +143,21 @@ class Loop(LiveCase):
         with self.assertRaises(RuntimeError):
             SingleInstance(path)
         first.file.close()
+
+
+class Replay(LiveCase):
+    def test_shows_only_what_was_known_and_trades(self):
+        clock, days = replay.Clock(), self.feed.all
+        end = days[-1].time + DAY
+        hours = [Bar(days[-1].time + h * 3600, *[days[-1].close * (1 + max(0, h - 24) * 0.005)] * 4, 1) for h in range(48)]
+        feed = replay.ReplayFeed(clock, {"BTC-USD": days}, {"BTC-USD": hours})
+        clock.now = end - 1
+        self.assertEqual(feed.bars("BTC-USD", DAY, 500), days[:-1])
+        self.assertEqual(feed.quote("BTC-USD").time, end - 3600)
+        self.e.feeds, self.e.clock = {"crypto": feed}, clock
+        replay.play(self.e, clock, hours[0].time + 3600, hours[-1].time + 3600, 0)
+        self.assertEqual([t["reason"] for t in self.e.store.trades()], ["target"])
+        self.assertGreaterEqual(self.e.store.trades()[0]["opened"], end)
 
 
 class FakeAlpaca:

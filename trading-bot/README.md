@@ -15,6 +15,12 @@ You need Python 3.11 or newer. There is nothing else to install.
 
 Open http://localhost:8080. Crypto works straight away with no account. On some computers the command is `python3`.
 
+## Watch a replay
+
+    python -m tradingbot replay --days 365 --seconds 300
+
+This plays the last year of real crypto prices through the bot in about five minutes, so you can watch it trade on the dashboard. It is labelled as a replay, uses its own file, and sends no alerts. Only one dashboard can use a port, so stop the bot first or set `PORT`. Prices are checked hourly, not every 30 seconds.
+
 ## Configure
 
 Everything except keys is in `config.toml`, with comments. For keys, copy `.env.example` to `.env` and fill in what you use. Git ignores `.env`. Restart the bot after any change.

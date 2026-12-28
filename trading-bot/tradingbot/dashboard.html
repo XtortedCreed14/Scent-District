@@ -21,6 +21,7 @@ button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; bor
 button.danger { color: var(--down); } button:disabled { opacity: .5; }
 button:focus-visible, summary:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
 .live { background: var(--bad); color: #fff; font-weight: 700; text-align: center; padding: 8px; }
+.live.replay { background: var(--warn); color: #0b0b0b; }
 .notice { border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; }
 section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; min-width: 0; }
 .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; background: var(--line); padding: 0; overflow: hidden; }
@@ -81,7 +82,7 @@ const when = t => new Date(t * 1000).toLocaleString([], { month: 'short', day: '
 const tone = x => x > 0 ? 'up' : x < 0 ? 'down' : '';
 const side = s => s > 0 ? 'Long' : 'Short';
 const REASON = { stop: 'Stop-loss', target: 'Take-profit', manual: 'You closed it', 'loss limit': 'Loss limit' };
-let state = null, waiting = false;
+let state = null, waiting = false, beat = 0;
 
 function table(heads, rows, empty) {
   if (!rows.length) return el('div', { class: 'muted' }, empty);
@@ -144,11 +145,11 @@ function market(m, s) {
 function render() {
   const s = state;
   if (!s || !s.time) return;
-  const late = Date.now() / 1000 - s.time > s.poll * 3 + 120;
+  const replay = s.mode === 'replay', late = !replay && Date.now() / 1000 - s.time > s.poll * 3 + 120;
   const [color, text] = late ? ['bad', 'Not responding'] : { running: ['good', 'Running'], paused: ['warn', 'Paused'], locked: ['warn', 'Stopped for today'], halted: ['bad', 'Halted'], 'no account': ['bad', 'Cannot read the account'] }[s.status];
   $('dot').className = 'dot ' + color;
-  $('status').replaceChildren(el('b', {}, text), `, ${s.mode === 'live' ? 'real money' : 'paper trading'}, updated ${when(s.time)}`);
-  $('live').hidden = s.mode !== 'live';
+  $('status').replaceChildren(el('b', {}, text), `, ${replay ? 'replaying ' + new Date(s.time * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : (s.mode === 'live' ? 'real money' : 'paper trading') + ', updated ' + when(s.time)}`);
+  $('live').hidden = s.mode === 'paper'; $('live').textContent = replay ? 'REPLAY OF PAST PRICES. NOT LIVE' : 'REAL MONEY'; $('live').classList.toggle('replay', replay);
   const why = late ? 'The bot has stopped updating. Check that it is still running.' : { paused: 'No new trades will open. Stops and targets on open positions still work.', locked: 'The daily loss limit was reached. Trading starts again at midnight UTC.', halted: 'The account fell past its maximum drawdown. Review what happened before clearing the halt.' }[s.status];
   $('notice').hidden = !why; $('notice').textContent = why || '';
   const btn = (label, cls, fn) => el('button', { class: cls, disabled: waiting ? '' : null, onclick: fn }, label);
@@ -185,7 +186,7 @@ async function load() {
     state = await r.json(); render();
   } catch { $('dot').className = 'dot bad'; $('status').textContent = 'Cannot reach the bot'; }
 }
-load(); setInterval(() => { if (!waiting) load(); }, 5000); addEventListener('resize', render);
+load(); setInterval(() => { if (!waiting && (++beat % 5 === 0 || state?.mode === 'replay')) load(); }, 1000); addEventListener('resize', render);
 </script>
 </body>
 </html>

@@ -7,7 +7,7 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import backtest, brokers, config, dashboard, feeds, learning
+from . import backtest, brokers, config, dashboard, feeds, learning, replay
 from .engine import TRAIN_BARS, Engine
 from .net import NetError
 from .notify import Notifier
@@ -90,6 +90,43 @@ def cmd_backtest(cfg, args):
     print("\nRule scores only, without the learned model. Past results do not predict future ones.")
 
 
+def cmd_replay(cfg, args):
+    if not 1 <= args.days <= 1500:
+        raise ValueError("days must be from 1 to 1500")
+    # Pretend money in its own file, no alerts, and no learned model: it would have seen this period already.
+    cfg.mode, cfg.broker, clock = "replay", "sim", replay.Clock()
+    lock = SingleInstance(data_dir() / "replay.lock")
+    path = data_dir() / "replay.db"
+    for suffix in ("", "-wal", "-shm"):
+        Path(f"{path}{suffix}").unlink(missing_ok=True)
+    print(f"Downloading {args.days} days of real prices...")
+    feed, clock.now, last = replay.load(cfg, args.days, clock)
+    notifier = Notifier()
+    notifier.topic = notifier.discord = ""
+    engine = Engine(cfg, brokers.SimBroker(cfg.starting_balance), {"crypto": feed}, Store(path), notifier, data_dir() / "replay-no-model.json", clock)
+    engine.trained = float("inf")
+    server = dashboard.serve(engine)
+    print(f"REPLAY of past prices. Dashboard: http://{server.server_address[0]}:{server.server_address[1]}")
+    for s in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, lambda *_: engine.stop())
+    replay.play(engine, clock, clock.now, last, args.seconds)
+    day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))
+    trades = engine.store.trades()
+    for t in trades:
+        print(f"{day(t['opened'])} to {day(t['closed'])}  {t['symbol']:9} {t['setup']:9} {t['reason']:10} {t['pnl']:+9.2f}")
+    hold = sum(h[-1].close / h[0].close - 1 for h in feed.hours.values()) / len(feed.hours)
+    print(f"Ended at ${engine.equity:,.2f} ({engine.equity / engine.initial - 1:+.1%}) with {len(trades)} closed and {len(engine.positions)} open trades. "
+          f"Just holding: {hold:+.1%} before costs.")
+    if engine.guard.halted:
+        print("HALTED: hit the maximum drawdown and stopped trading")
+    if not args.exit and not engine.stopping:
+        print("Replay finished. The dashboard stays up until you press Ctrl+C.")
+        while not engine.stopping:
+            time.sleep(0.5)
+    server.shutdown()
+    del lock
+
+
 def cmd_learn(cfg, args):
     history, data = fetch(cfg), []
     for m in cfg.markets:
@@ -121,6 +158,11 @@ def main():
     b = sub.add_parser("backtest", help="test the strategy on past prices")
     b.add_argument("--bars", type=int, help="bars of history per symbol")
     b.set_defaults(fn=cmd_backtest)
+    r = sub.add_parser("replay", help="watch the bot trade real past prices at high speed (crypto)")
+    r.add_argument("--days", type=int, default=365)
+    r.add_argument("--seconds", type=float, default=300, help="how long the replay should take")
+    r.add_argument("--exit", action="store_true", help="exit when finished")
+    r.set_defaults(fn=cmd_replay)
     sub.add_parser("learn", help="train the model now (the bot also does this weekly)").set_defaults(fn=cmd_learn)
     c = sub.add_parser("check", help="test settings and connections")
     c.add_argument("--alert", action="store_true", help="also send a test alert")
