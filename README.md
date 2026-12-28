@@ -1,4 +1,4 @@
-# Scent District
+# Notevane
 
 Fragrance comparison site with tracked affiliate links and a business dashboard. Needs Node 22.13 or newer and nothing else.
 
@@ -44,7 +44,7 @@ New networks and stores are added in the dashboard, without code.
 
 ## Before launch
 
-Have the About and Privacy pages checked by a lawyer, and choose a different name: thescentdistrict.com already sells fragrance samples as The Scent District.
+Have the About and Privacy pages checked by a lawyer, and have the name Notevane cleared by a trademark lawyer. The old name, Scent District, conflicted with thescentdistrict.com.
 
 ## Files
 

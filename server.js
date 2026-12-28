@@ -73,11 +73,11 @@ function go(req, res, id, u) {
 }
 const shell = asset('index.html');
 function page(res, url) {
-  let title = 'Scent District | Compare real fragrance retailers', desc = 'Discover colognes and perfumes, compare verified retailer listings and buy from the store itself.', code = 200;
+  let title = 'Notevane | Compare real fragrance retailers', desc = 'Discover colognes and perfumes, compare verified retailer listings and buy from the store itself.', code = 200;
   const m = /^\/f\/([a-z0-9-]+)$/.exec(url);
   if (m) {
     const f = q.get('SELECT name,brand,concentration FROM fragrances WHERE slug=? AND published=1', m[1]);
-    if (f) { title = `${f.brand} ${f.name}${f.concentration ? ' ' + f.concentration : ''} | Scent District`; desc = `Notes, sizes and retailer prices for ${f.brand} ${f.name}.`; } else code = 404;
+    if (f) { title = `${f.brand} ${f.name}${f.concentration ? ' ' + f.concentration : ''} | Notevane`; desc = `Notes, sizes and retailer prices for ${f.brand} ${f.name}.`; } else code = 404;
   } else if (!['/', '/shop', '/find', '/compare', '/about', '/privacy', '/terms'].includes(url)) code = 404;
   send(res, code, shell.replace(/<title>.*?<\/title>/, () => `<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(SITE + url)}">`), 'text/html');
 }
@@ -200,5 +200,5 @@ const server = http.createServer((req, res) => route(req, res).catch(e => {
   if (!e.code || typeof e.code !== 'number') { if (/UNIQUE/.test(e.message)) e = new Bad('That already exists', 409); else { console.error(e); e = new Bad('Something went wrong on the server', 500); } }
   if (!res.headersSent) send(res, e.code, { error: e.message }); else res.end();
 }));
-if (require.main === module || globalThis.SD_FILES) server.listen(PORT, () => console.log(`Scent District on ${SITE}${PASS ? '' : '  (dashboard locked: set ADMIN_PASSWORD)'}`));
+if (require.main === module || globalThis.SD_FILES) server.listen(PORT, () => console.log(`Notevane on ${SITE}${PASS ? '' : '  (dashboard locked: set ADMIN_PASSWORD)'}`));
 module.exports = { server, q, catalog };

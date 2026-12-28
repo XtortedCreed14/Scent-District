@@ -42,7 +42,7 @@ server.listen(0, async () => {
     const rv = f => f.fragrances.find(x => x.slug === 'profumum-acqua-viva').reviews.count; ok(rv(await (await fetch(B + '/api/catalog')).json()) === 0, 'review hidden until approved');
     ok((await post('/api/admin/reviews', { id: 1, status: 'rejected' })).status === 400, 'a review cannot be rejected without a rule');
     await post('/api/admin/reviews', { id: 1, status: 'approved' }); ok(rv(await (await fetch(B + '/api/catalog')).json()) === 1, 'review shows after approval');
-    let lc = await adm('legal'); ok(lc.items.some(x => /name/.test(x.title)) && lc.items.some(x => /contact/.test(x.title)) && lc.items.some(x => /without an approved program/.test(x.title)), 'legal check finds the name, missing contact and unproven permission');
+    let lc = await adm('legal'); ok(!lc.items.some(x => /still uses the name/.test(x.title)) && lc.items.some(x => /contact/.test(x.title)) && lc.items.some(x => /without an approved program/.test(x.title)), 'the old name is gone and the legal check finds the missing contact and unproven permission');
     q.run("INSERT INTO reviews(fragrance_id,author,rating,body) VALUES(1,'x',5,'This is the best scent I own'),(2,'y',5,'This is the best scent I own!')"); q.run("UPDATE retailers SET authorization_note='Authorized Dior retailer' WHERE slug='fragrancenet'");
     lc = await adm('legal'); ok(lc.items.some(x => /identical/.test(x.title)) && lc.items.some(x => /authorized/.test(x.title)), 'legal check finds copied reviews and unproven claims');
     ok((await fetch(B + '/api/admin/legal')).status === 401, 'legal check needs sign-in');
