@@ -19,6 +19,7 @@ Use any host that runs a Dockerfile and offers a persistent disk. Mount the disk
 | `TRUST_PROXY=1` | Set this when the host puts a proxy in front, as most do |
 | `DATA_DIR` | Database folder. The Dockerfile sets `/data` |
 | `PRICE_MAX_AGE_DAYS` | Prices older than this are hidden. Default 7 |
+| `CONTACT_EMAIL` | Shown on the Terms and Privacy pages. Set this before launch |
 | `CURRENCY` | Default USD. Imports in other currencies are refused |
 
 ## Start earning
@@ -38,12 +39,12 @@ New networks and stores are added in the dashboard, without code.
 - Jomashop and Sephora are set up as programs to apply to, with no listings.
 - No program is approved, so no link is paid yet. No affiliate program was found for Luckyscent; ask them.
 - Brand authorization is not confirmed for any store. FragranceNet is a discounter, so check before calling it authorized.
-- Store ratings are quoted from the store's page. Get the store's permission to keep showing them, or use your own reviews.
+- Prices and photos stay hidden until a store's program is approved or you tick "Allows us to show its prices and photos". Read each program's terms first.
 - Longevity and projection come only from reviews on your site, so they start empty.
 
 ## Before launch
 
-Have the About and Privacy pages checked by a lawyer, and check that you can use the Scent District name.
+Have the About and Privacy pages checked by a lawyer, and choose a different name: thescentdistrict.com already sells fragrance samples as The Scent District.
 
 ## Files
 

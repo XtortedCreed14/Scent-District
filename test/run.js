@@ -30,14 +30,17 @@ server.listen(0, async () => {
     s = await adm('stats'); ok(s.sales === 2 && s.approved === 1800 && s.unmatched === 1 && s.fragrances[0].approved === 1800 && s.retailers[0].name === 'Twisted Lily', 'report import approves the sale and credits store and fragrance');
     await pb({ status: 'declined' }); s = await adm('stats'); ok(s.approved === 0 && s.reversed === 1, 'refund removes the commission');
     const ls = set.retailers.find(x => x.slug === 'luckyscent'), w = c.fragrances.find(f => f.slug === 'comme-des-garcons-wonderwood').offers[0];
+    ok(w.price === null, 'price hidden until the store allows it');
+    await post('/api/admin/retailers', { ...ls, data_ok: true });
     const imp = await (await post('/api/admin/import/feed', { retailer_id: ls.id, csv: `name,brand,price,product url,image link,availability,size\nWonderwood,Comme des Garcons,165.00,${w.url},https://cdn.example/w.jpg,in stock,100 ml\n"Test ""A"", B",Brand,"1,200.50",https://click.linksynergy.com/deeplink?id=1&murl=${encodeURIComponent('https://www.luckyscent.com/products/x')},,in stock,50 ml\nBad,Brand,10,https://evil.example/x,,,` })).json();
     ok(imp.updated === 1 && imp.drafts === 1 && imp.skipped.length === 1, 'feed updates, drafts new items and rejects off-site links');
     const c2 = await (await fetch(B + '/api/catalog')).json(), w2 = c2.fragrances.find(f => f.slug === 'comme-des-garcons-wonderwood');
     ok(c2.fragrances.length === 9 && w2.offers[0].price === 165 && w2.offers[0].image, 'drafts stay hidden; new price and photo show');
     ok(q.get('SELECT price_cents p,url FROM offers ORDER BY id DESC').p === 120050, 'prices with commas read correctly');
     ok((await post('/api/admin/offers', { fragrance_id: 1, retailer_id: ls.id, price: '9', url: 'https://luckyscent.com.evil.example/' })).status === 400, 'look-alike domain refused');
-    ok((await post('/api/reviews', { slug: 'profumum-acqua-viva', author: '<b>A', rating: 5, longevity: 4 })).status === 200, 'review accepted');
+    ok((await post('/api/reviews', { slug: 'profumum-acqua-viva', author: '<b>A', rating: 1, longevity: 4, used: 'on' })).status === 200, 'review accepted');
     const rv = f => f.fragrances.find(x => x.slug === 'profumum-acqua-viva').reviews.count; ok(rv(await (await fetch(B + '/api/catalog')).json()) === 0, 'review hidden until approved');
+    ok((await post('/api/admin/reviews', { id: 1, status: 'rejected' })).status === 400, 'a review cannot be rejected without a rule');
     await post('/api/admin/reviews', { id: 1, status: 'approved' }); ok(rv(await (await fetch(B + '/api/catalog')).json()) === 1, 'review shows after approval');
     ok((await fetch(B + '/f/dior-sauvage-eau-de-toilette')).status === 200 && (await fetch(B + '/f/none')).status === 404 && (await fetch(B + '/../server.js')).status === 404, 'pages, 404s and private files behave');
     console.log(`\n${n} checks passed`);

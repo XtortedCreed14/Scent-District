@@ -47,21 +47,21 @@ function visitor(req) { if (salt.day !== today()) salt = { day: today(), v: cryp
 
 /* ---------- storefront ---------- */
 function catalog() {
-  const rets = q.all('SELECT id,slug,name,domain,verified_on,verified_source,authorization_note FROM retailers WHERE verified=1 AND active=1').map(r => ({ ...r, paid: !!A.activeProgram(q, r.id) }));
+  const rets = q.all('SELECT id,slug,name,domain,verified_on,verified_source,authorization_note,data_ok FROM retailers WHERE verified=1 AND active=1').map(({ data_ok, ...r }) => { const paid = !!A.activeProgram(q, r.id); return { ...r, paid, prices: paid || !!data_ok }; });
   const by = Object.fromEntries(rets.map(r => [r.id, r]));
   const group = (rows, k) => rows.reduce((m, r) => ((m[r[k]] ||= []).push(r), m), {});
   const offers = group(q.all('SELECT * FROM offers WHERE active=1 ORDER BY price_cents').filter(o => by[o.retailer_id]), 'fragrance_id');
   const clicks = Object.fromEntries(q.all("SELECT fragrance_id f, COUNT(*) n FROM clicks WHERE bot=0 AND created_at>=datetime('now','-7 days') GROUP BY 1").map(r => [r.f, r.n]));
-  const reviews = group(q.all("SELECT fragrance_id,author,rating,longevity,projection,body,date(created_at) date FROM reviews WHERE status='approved' ORDER BY id DESC"), 'fragrance_id');
+  const reviews = group(q.all("SELECT fragrance_id,author,rating,longevity,projection,body,connection,date(created_at) date FROM reviews WHERE status='approved' ORDER BY id DESC"), 'fragrance_id');
   const avg = (a, k) => { const v = a.map(x => x[k]).filter(Boolean); return v.length ? +(v.reduce((s, x) => s + x, 0) / v.length).toFixed(1) : null; };
   const fragrances = q.all('SELECT * FROM fragrances WHERE published=1 ORDER BY featured DESC,id').filter(f => offers[f.id]).map(f => {
     const rv = reviews[f.id] || [];
     return { slug: f.slug, name: f.name, brand: f.brand, concentration: f.concentration, gender: f.gender, segment: f.segment, families: JSON.parse(f.families), notes: JSON.parse(f.notes), notes_source: f.notes_source,
       featured: !!f.featured, clicks7: clicks[f.id] || 0, reviews: { count: rv.length, avg: avg(rv, 'rating'), longevity: avg(rv, 'longevity'), projection: avg(rv, 'projection'), items: rv.slice(0, 20).map(({ fragrance_id, ...r }) => r) },
-      offers: offers[f.id].map(o => ({ id: o.id, retailer: by[o.retailer_id].slug, size: o.size, price: o.price_cents === null ? null : o.price_cents / 100, currency: o.currency, price_note: o.price_note, availability: o.availability, url: o.url, image: o.image_url, checked: o.checked_on, rating: o.retailer_rating, rating_count: o.retailer_reviews })) };
+      offers: offers[f.id].map(o => ({ id: o.id, retailer: by[o.retailer_id].slug, size: o.size, price: o.price_cents === null || !by[o.retailer_id].prices ? null : o.price_cents / 100, currency: o.currency, availability: by[o.retailer_id].prices ? o.availability : 'unknown', url: o.url, image: by[o.retailer_id].prices ? o.image_url : null, checked: o.checked_on })) };
   });
   const used = new Set(fragrances.flatMap(f => f.offers.map(o => o.retailer)));
-  return { fragrances, retailers: rets.filter(r => used.has(r.slug)).map(({ id, ...r }) => r), price_max_age_days: MAX_AGE };
+  return { fragrances, retailers: rets.filter(r => used.has(r.slug)).map(({ id, ...r }) => r), price_max_age_days: MAX_AGE, contact: env.CONTACT_EMAIL || '' };
 }
 function go(req, res, id, u) {
   const o = q.get('SELECT o.*, r.domain FROM offers o JOIN retailers r ON r.id=o.retailer_id JOIN fragrances f ON f.id=o.fragrance_id WHERE o.id=? AND o.active=1 AND r.active=1 AND r.verified=1 AND f.published=1', id);
@@ -78,7 +78,7 @@ function page(res, url) {
   if (m) {
     const f = q.get('SELECT name,brand,concentration FROM fragrances WHERE slug=? AND published=1', m[1]);
     if (f) { title = `${f.brand} ${f.name}${f.concentration ? ' ' + f.concentration : ''} | Scent District`; desc = `Notes, sizes and retailer prices for ${f.brand} ${f.name}.`; } else code = 404;
-  } else if (!['/', '/shop', '/find', '/compare', '/about', '/privacy'].includes(url)) code = 404;
+  } else if (!['/', '/shop', '/find', '/compare', '/about', '/privacy', '/terms'].includes(url)) code = 404;
   send(res, code, shell.replace(/<title>.*?<\/title>/, () => `<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(SITE + url)}">`), 'text/html');
 }
 async function addReview(req) {
@@ -88,7 +88,8 @@ async function addReview(req) {
   if (!f) throw new Bad('Fragrance not found', 404);
   const n = (v, need) => { if ((v === '' || v == null) && !need) return null; v = +v; if (!Number.isInteger(v) || v < 1 || v > 5) throw new Bad('Choose a rating from 1 to 5'); return v; };
   const author = String(b.author || '').trim().slice(0, 40); if (!author) throw new Bad('Add a display name');
-  q.run('INSERT INTO reviews(fragrance_id,author,rating,longevity,projection,body) VALUES(?,?,?,?,?,?)', f.id, author, n(b.rating, true), n(b.longevity), n(b.projection), String(b.body || '').trim().slice(0, 1500));
+  if (b.used !== 'on') throw new Bad('Confirm that you have used this fragrance');
+  q.run('INSERT INTO reviews(fragrance_id,author,rating,longevity,projection,body,connection) VALUES(?,?,?,?,?,?,?)', f.id, author, n(b.rating, true), n(b.longevity), n(b.projection), String(b.body || '').trim().slice(0, 1500), String(b.connection || '').trim().slice(0, 120));
   return { ok: true };
 }
 
@@ -130,9 +131,9 @@ const admin = {
     const name = str(b.name, 80), domain = str(b.domain, 120).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
     if (!name || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) throw new Bad('Add a store name and its web address');
     const v = b.verified ? 1 : 0, src = str(b.verified_source); if (v && !/^https:\/\//.test(src)) throw new Bad('To mark a store verified, add the https page you checked');
-    const args = [name, domain, v, v ? today() : null, src || null, str(b.authorization_note) || 'Brand authorization not confirmed', b.active === false ? 0 : 1];
-    if (b.id) q.run('UPDATE retailers SET name=?,domain=?,verified=?,verified_on=?,verified_source=?,authorization_note=?,active=? WHERE id=?', ...args, +b.id);
-    else q.run('INSERT INTO retailers(name,domain,verified,verified_on,verified_source,authorization_note,active,slug) VALUES(?,?,?,?,?,?,?,?)', ...args, A.slugify(name));
+    const args = [name, domain, v, v ? today() : null, src || null, str(b.authorization_note) || 'Brand authorization not confirmed', b.active === false ? 0 : 1, b.data_ok ? 1 : 0];
+    if (b.id) q.run('UPDATE retailers SET name=?,domain=?,verified=?,verified_on=?,verified_source=?,authorization_note=?,active=?,data_ok=? WHERE id=?', ...args, +b.id);
+    else q.run('INSERT INTO retailers(name,domain,verified,verified_on,verified_source,authorization_note,active,data_ok,slug) VALUES(?,?,?,?,?,?,?,?,?)', ...args, A.slugify(name));
   },
   'POST programs': b => {
     const s = oneOf(b.status, ['not_applied', 'applied', 'approved', 'rejected', 'paused']); if (!s) throw new Bad('Choose a status');
@@ -155,7 +156,9 @@ const admin = {
       ON CONFLICT(retailer_id,url,size) DO UPDATE SET price_cents=excluded.price_cents,price_note=NULL,availability=excluded.availability,checked_on=excluded.checked_on,active=1`, f.id, r.id, str(b.size, 60), price, CURRENCY, av, url, today());
   },
   'POST offers/remove': b => { q.run('UPDATE offers SET active=0 WHERE id=?', +b.id); },
-  'POST reviews': b => { q.run('UPDATE reviews SET status=? WHERE id=?', oneOf(b.status, ['approved', 'rejected']) || 'pending', +b.id); },
+  'POST reviews': b => { // a low rating is never a valid reason to reject
+    const why = oneOf(b.reason, ['spam', 'fake', 'abusive', 'private information', 'off topic']); if (b.status === 'rejected' && !why) throw new Bad('Choose why this review breaks the rules');
+    q.run('UPDATE reviews SET status=?,reject_reason=? WHERE id=?', oneOf(b.status, ['approved', 'rejected']) || 'pending', b.status === 'rejected' ? why : null, +b.id); },
   'POST import/feed': b => A.importFeed(q, need(q.get('SELECT * FROM retailers WHERE id=?', +b.retailer_id), 'Store'), String(b.csv || ''), CURRENCY, today()),
   'POST import/conversions': b => A.importConversions(q, need(q.get('SELECT id FROM networks WHERE id=?', +b.network_id), 'Network').id, String(b.csv || ''), CURRENCY),
 };
